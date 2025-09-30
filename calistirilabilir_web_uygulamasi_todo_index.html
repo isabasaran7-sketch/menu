@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>QR Menü — Basit Menü Uygulaması</title>
+  <style>
+    :root{--bg:#fff;--card:#ffffff;--accent:#0ea5a4;--muted:#64748b}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,Segoe UI,Roboto,Arial;background:#f8fafc;color:#0f1724}
+    .wrap{max-width:980px;margin:20px auto;padding:18px}
+    header{display:flex;justify-content:space-between;align-items:center}
+    .brand{font-weight:700;color:var(--accent)}
+    .card{background:var(--card);border-radius:10px;padding:16px;box-shadow:0 6px 20px rgba(2,6,23,0.06);margin-top:12px}
+    .row{display:flex;gap:12px;align-items:center}
+    input[type=text], input[type=password], input[type=number], textarea, select{padding:10px;border-radius:8px;border:1px solid #e6eef6;flex:1}
+    button{padding:10px 12px;border-radius:8px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+    .btn-ghost{background:transparent;border:1px solid #e6eef6;color:var(--muted)}
+    .categories{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+    .cat{padding:8px 12px;border-radius:999px;border:1px solid #e6eef6;cursor:pointer}
+    .cat.active{background:var(--accent);color:#fff}
+    .items{margin-top:12px}
+    .item{display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:8px;border:1px solid #eef2f7;margin-bottom:8px}
+    .meta{font-size:0.9rem;color:var(--muted)}
+    .admin-area{margin-top:12px}
+    .small{font-size:0.85rem;color:var(--muted)}
+    footer{margin-top:14px;color:var(--muted);font-size:0.85rem}
+    @media(max-width:700px){.row{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="brand">İsa'nın QR Menü</div>
+        <div class="small">Müşterilerin QR ile erişebileceği basit, tek dosyalık menü.</div>
+      </div>
+      <div class="small">Durum: <strong id="modeLabel">Görüntüleme</strong></div>
+    </header>
+
+    <div class="card">
+      <div class="row">
+        <input id="search" placeholder="Yemek veya içecek ara..." />
+        <button id="qrBtn" class="btn-ghost">QR Oluştur (URL için)</button>
+        <button id="adminToggle" class="btn-ghost">Admin Girişi</button>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <div class="categories" id="cats"></div>
+        <div class="items" id="items"></div>
+      </div>
+
+      <div class="admin-area card" id="adminArea" style="display:none">
+        <div class="small">Admin Modu (şifre ile korumalı). Default şifre: <strong>1234</strong></div>
+        <div style="margin-top:10px" class="row">
+          <input id="catName" placeholder="Yeni kategori adı (örn: Başlangıçlar)" />
+          <button id="addCat">Kategori Ekle</button>
+        </div>
+        <div style="margin-top:10px" class="row">
+          <input id="itemName" placeholder="Ürün adı" />
+          <input id="itemPrice" placeholder="Fiyat (TL)" type="number" />
+        </div>
+        <div style="margin-top:8px" class="row">
+          <select id="itemCat"></select>
+          <button id="addItem">Ürün Ekle</button>
+        </div>
+
+        <div style="margin-top:12px" class="row">
+          <button id="exportBtn">Menüyü Dışa Aktar (JSON)</button>
+          <label class="btn-ghost" for="importFile" style="padding:8px 12px;cursor:pointer">İçe Aktar</label>
+          <input id="importFile" type="file" accept="application/json" style="display:none" />
+          <button id="resetBtn" class="btn-ghost">Sıfırla</button>
+        </div>
+      </div>
+
+      <footer>Bu dosyayı internete yükleyip (GitHub Pages, Netlify, Vercel vb.) müşterilere URL vererek QR ile erişim sağlayabilirsiniz. Aksi halde sadece senin tarayıcında görünür.</footer>
+    </div>
+  </div>
+
+  <script>
+    // Basit QR Menü uygulaması - tek dosya
+    const STORE_KEY = 'qr_menu_v1_isa';
+    const ADMIN_PASS = '1234'; // istersen değiştirebilirsin (admin girişi için)
+
+    // Varsayılan örnek menü (ilk kurulumda kullanılır)
+    const defaultData = {
+      name: "İsa'nın Mekanı",
+      categories: [
+        {id: 'c1', name: 'Başlangıçlar'},
+        {id: 'c2', name: 'Ana Yemekler'},
+        {id: 'c3', name: 'İçecekler'}
+      ],
+      items: [
+        {id:'i1',cat:'c1',name:'Humus',price:45},
+        {id:'i2',cat:'c2',name:'Köfte Tabağı',price:120},
+        {id:'i3',cat:'c3',name:'Ayran',price:15}
+      ]
+    };
+
+    let data = JSON.parse(localStorage.getItem(STORE_KEY) || 'null') || defaultData;
+
+    const catsEl = document.getElementById('cats');
+    const itemsEl = document.getElementById('items');
+    const itemCatSel = document.getElementById('itemCat');
+    const search = document.getElementById('search');
+    const adminArea = document.getElementById('adminArea');
+    const modeLabel = document.getElementById('modeLabel');
+
+    function save(){ localStorage.setItem(STORE_KEY, JSON.stringify(data)); render(); }
+
+    function renderCategories(){
+      catsEl.innerHTML='';
+      itemCatSel.innerHTML='';
+      data.categories.forEach(c=>{
+        const b = document.createElement('div'); b.className='cat'; b.textContent=c.name; b.dataset.id=c.id;
+        b.addEventListener('click', ()=>{ setActiveCategory(c.id); });
+        catsEl.append(b);
+        const o = document.createElement('option'); o.value=c.id; o.textContent=c.name; itemCatSel.append(o);
+      });
+      // aktif yoksa ilk
+      if(!data._activeCat && data.categories.length) data._activeCat = data.categories[0].id;
+      setActiveCategory(data._activeCat);
+    }
+
+    function setActiveCategory(id){ data._activeCat = id; Array.from(catsEl.children).forEach(ch=>ch.classList.toggle('active', ch.dataset.id===id)); renderItems(); }
+
+    function renderItems(){
+      const q = search.value.trim().toLowerCase();
+      itemsEl.innerHTML='';
+      const list = data.items.filter(it=> (!data._activeCat || it.cat===data._activeCat) && it.name.toLowerCase().includes(q));
+      list.forEach(it=>{
+        const d = document.createElement('div'); d.className='item';
+        const left = document.createElement('div'); left.innerHTML = `<div style=\"font-weight:600\">${it.name}</div><div class=\"meta\">${getCatName(it.cat)}</div>`;
+        const right = document.createElement('div'); right.style.display='flex'; right.style.gap='8px'; right.style.alignItems='center';
+        const price = document.createElement('div'); price.textContent = it.price? it.price + ' TL' : '';
+        right.append(price);
+
+        // admin düzenleme butonları
+        if(isAdmin()){
+          const edit = document.createElement('button'); edit.className='btn-ghost'; edit.textContent='Düzenle'; edit.addEventListener('click', ()=>editItem(it.id));
+          const del = document.createElement('button'); del.className='btn-ghost'; del.textContent='Sil'; del.addEventListener('click', ()=>{ if(confirm('Silinsin mi?')){ data.items = data.items.filter(x=>x.id!==it.id); save(); } });
+          right.append(edit,del);
+        }
+
+        d.append(left,right);
+        itemsEl.append(d);
+      });
+    }
+
+    function getCatName(id){ const c = data.categories.find(x=>x.id===id); return c? c.name : '' }
+
+    function isAdmin(){ return !!localStorage.getItem(STORE_KEY + '_admin'); }
+
+    document.getElementById('addCat').addEventListener('click', ()=>{
+      const name = document.getElementById('catName').value.trim(); if(!name) return alert('Kategori adı girin');
+      const id = 'c'+Date.now(); data.categories.push({id,name}); document.getElementById('catName').value=''; save();
+    });
+
+    document.getElementById('addItem').addEventListener('click', ()=>{
+      const name = document.getElementById('itemName').value.trim(); const price = parseFloat(document.getElementById('itemPrice').value) || 0; const cat = document.getElementById('itemCat').value;
+      if(!name) return alert('Ürün adı girin');
+      const id = 'i'+Date.now(); data.items.push({id,cat,name,price}); document.getElementById('itemName').value=''; document.getElementById('itemPrice').value=''; save();
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', ()=>{ if(confirm('Tüm menüyü sıfırlamak istiyor musunuz?')){ data = JSON.parse(JSON.stringify(defaultData)); save(); localStorage.removeItem(STORE_KEY + '_admin'); render(); }});
+
+    document.getElementById('exportBtn').addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'menu.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('importFile').addEventListener('change', (e)=>{
+      const f = e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = ev=>{ try{ const parsed = JSON.parse(ev.target.result); if(parsed && parsed.categories && parsed.items){ data = parsed; save(); alert('İçe aktarma tamam.'); } else alert('Geçersiz format'); } catch(err){ alert('JSON okunamadı: '+err.message); } }; r.readAsText(f); e.target.value='';
+    });
+
+    document.getElementById('adminToggle').addEventListener('click', ()=>{
+      if(isAdmin()){ // çıkış
+        if(confirm('Admin çıkışı yapmak istiyor musunuz?')){ localStorage.removeItem(STORE_KEY + '_admin'); adminArea.style.display='none'; modeLabel.textContent='Görüntüleme'; render(); }
+        return;
+      }
+      const pass = prompt('Admin şifresi:'); if(pass===ADMIN_PASS){ localStorage.setItem(STORE_KEY + '_admin','1'); adminArea.style.display='block'; modeLabel.textContent='Admin'; render(); } else alert('Hatalı şifre');
+    });
+
+    document.getElementById('qrBtn').addEventListener('click', ()=>{
+      // Kullanıcıya QR oluşturma talimatı gösteriyoruz.
+      const url = prompt('Menü adresi (ör: https://senin-site.com/menu):
+Not: Lokal dosya (file://) QR ile herkese açılmaz. Önce dosyayı internete yükleyin.', 'https://');
+      if(!url || !url.startsWith('http')) return alert('Geçerli bir URL girin (https/http).');
+      // QR için basit link kopyalama — kullanıcı harici bir QR oluşturan site kullanabilir.
+      navigator.clipboard && navigator.clipboard.writeText(url).then(()=>{
+        alert('URL panoya kopyalandı. https://goqr.me veya benzeri bir servise yapıştırarak QR oluşturabilirsiniz.');
+      }).catch(()=>{ alert('URL panoya kopyalanamadı. Lütfen elle kopyalayın: ' + url); });
+    });
+
+    search.addEventListener('input', ()=>renderItems());
+
+    // İlk render
+    function render(){ renderCategories(); renderItems(); adminArea.style.display = isAdmin() ? 'block' : 'none'; modeLabel.textContent = isAdmin() ? 'Admin' : 'Görüntüleme'; }
+
+    function editItem(id){ const it = data.items.find(x=>x.id===id); if(!it) return; const name = prompt('Ürün adı', it.name); if(name===null) return; const price = prompt('Fiyat (TL)', it.price); if(price===null) return; it.name = name.trim(); it.price = parseFloat(price) || 0; save(); }
+
+    render();
+
+    // Konsol notu
+    console.log('QR Menü yüklendi. LocalStorage anahtar:', STORE_KEY);
+  </script>
+</body>
+</html>
